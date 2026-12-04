@@ -90,6 +90,8 @@ impl InterfaceAddressHelper {
         // Safety: We assume that addr is valid for the lifetime of this body, and is not mutated.
         let addr_ref: &libc::ifaddrs = unsafe { &*self.ifap };
         let netmask = sockaddr_to_network_addr(addr_ref.ifa_netmask as *const libc::sockaddr);
+        #[cfg(target_os = "openbsd")]
+        let netmask = netmask.or_else(|| openbsd_ipv4_netmask(addr_ref));
         netmask
             .and_then(|netmask| ip_mask_to_prefix(netmask).ok())
             .unwrap_or(0)
@@ -266,6 +268,27 @@ fn sockaddr_to_network_addr(sa: *const libc::sockaddr) -> Option<IpAddr> {
             }
             _ => None,
         }
+    }
+}
+
+/// OpenBSD's IPv4 netmasks have no address family: sys/netinet/in.c only sets their `sin_len`.
+/// Such a netmask belongs to an IPv4 address.
+#[cfg(target_os = "openbsd")]
+fn openbsd_ipv4_netmask(ifap: &libc::ifaddrs) -> Option<IpAddr> {
+    let (addr, mask) = (ifap.ifa_addr, ifap.ifa_netmask);
+    if addr.is_null() || mask.is_null() {
+        return None;
+    }
+    unsafe {
+        let addr_family = ptr::addr_of!((*addr).sa_family).read_unaligned() as libc::c_int;
+        let mask_family = ptr::addr_of!((*mask).sa_family).read_unaligned() as libc::c_int;
+        if addr_family != libc::AF_INET || mask_family != libc::AF_UNSPEC {
+            return None;
+        }
+        let sin: libc::sockaddr_in = read_sockaddr(mask);
+        Some(IpAddr::V4(Ipv4Addr::from(
+            sin.sin_addr.s_addr.to_ne_bytes(),
+        )))
     }
 }
 
