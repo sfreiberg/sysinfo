@@ -73,6 +73,7 @@ fn test_disk_refresh_kind() {
                 #[cfg(not(any(
                     target_os = "freebsd",
                     target_os = "netbsd",
+                    target_os = "openbsd",
                     target_os = "windows"
                 )))]
                 assert!(
@@ -170,6 +171,11 @@ fn test_disks_usage() {
         return;
     }
     if std::env::var("NETBSD_CI").is_ok() || std::env::var("FREEBSD_CI").is_ok() {
+        return;
+    }
+    if std::env::var("OPENBSD_CI").is_ok() {
+        // The OpenBSD VM's `target` directory is an NFS mount: writing there writes to no local
+        // disk.
         return;
     }
 

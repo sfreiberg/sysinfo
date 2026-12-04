@@ -119,6 +119,11 @@ fn test_consecutive_cpu_usage_update() {
         // FIXME
         return;
     }
+    if std::env::var("OPENBSD_CI").is_ok() {
+        // A process' CPU usage is the kernel's `p_pctcpu`, a decaying average the scheduler
+        // updates once a second: a quarter of a second of work can still show as 0.
+        return;
+    }
 
     let Ok(mut sys) = System::new_all() else {
         return;

@@ -19,7 +19,7 @@ cfg_select! {
         #[allow(unused_imports)]
         pub(crate) use libc::__errno as libc_errno;
     }
-    any(target_os = "freebsd", target_os = "netbsd") => {
+    any(target_os = "freebsd", target_os = "netbsd", target_os = "openbsd") => {
         pub(crate) mod bsd;
         pub(crate) use bsd as sys;
 

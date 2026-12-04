@@ -2463,6 +2463,7 @@ cfg_select! {
         any(
             target_os = "freebsd",
             target_os = "netbsd",
+            target_os = "openbsd",
             target_os = "linux",
             target_os = "android",
             target_os = "macos",
@@ -2959,6 +2960,7 @@ pub fn get_current_pid() -> Result<Pid, Error> {
         any(
             target_os = "freebsd",
             target_os = "netbsd",
+            target_os = "openbsd",
             target_os = "linux",
             target_os = "android",
             target_os = "macos",
@@ -3144,6 +3146,7 @@ mod test {
         if std::env::var("APPLE_CI").is_ok()
             || std::env::var("FREEBSD_CI").is_ok()
             || std::env::var("NETBSD_CI").is_ok()
+            || std::env::var("OPENBSD_CI").is_ok()
         {
             return;
         }
