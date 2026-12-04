@@ -232,18 +232,21 @@ impl GetValues for DiskInner {
 fn same_name(dev_id: &[c_char], drive_name: &[c_char]) -> bool {
     // NetBSD iostats returns device names without partition letters (e.g., "ld0")
     // but mount points use full device names with partitions (e.g., "ld0a").
-    // We need to match by checking if dev_id starts with drive_name.
-
-    for (c1, c2) in dev_id.iter().zip(drive_name.iter()) {
-        // Stop comparison at null terminator in drive_name
-        if *c2 == 0 {
-            return true;
-        }
-        if c1 != c2 {
-            return false;
-        }
+    // Wedges have no partition letter (e.g., "dk1"). So `dev_id` must be the drive
+    // name, followed by at most a partition letter, or "ld1" would also match
+    // "ld10a", and "dk1" and "dk10" would match each other.
+    let len = drive_name
+        .iter()
+        .position(|c| *c == 0)
+        .unwrap_or(drive_name.len());
+    if len == 0 {
+        return false;
     }
-    true
+    match dev_id.strip_prefix(&drive_name[..len]) {
+        Some([]) => true,
+        Some([partition]) => (*partition as u8).is_ascii_lowercase(),
+        _ => false,
+    }
 }
 
 unsafe fn refresh_disk_io<T: GetValues>(disks: &mut [T]) {
@@ -438,5 +441,44 @@ pub unsafe fn get_all_list(
         unsafe {
             refresh_disk_io(container);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_name;
+    use libc::c_char;
+
+    /// A device name as `get_dev_id` gives it, without a nul.
+    fn dev_id(name: &[u8]) -> Vec<c_char> {
+        name.iter().map(|c| *c as c_char).collect()
+    }
+
+    /// A drive name as iostats gives it, padded with nuls.
+    fn drive(name: &[u8]) -> [c_char; 16] {
+        let mut padded = [0; 16];
+        for (to, from) in padded.iter_mut().zip(name) {
+            *to = *from as c_char;
+        }
+        padded
+    }
+
+    #[test]
+    fn test_same_name() {
+        // A partition of the drive, or a wedge, which has no partition letter.
+        assert!(same_name(&dev_id(b"ld0a"), &drive(b"ld0")));
+        assert!(same_name(&dev_id(b"ld10e"), &drive(b"ld10")));
+        assert!(same_name(&dev_id(b"dk1"), &drive(b"dk1")));
+        assert!(same_name(&dev_id(b"dk10"), &drive(b"dk10")));
+
+        // Another drive whose name starts the same.
+        assert!(!same_name(&dev_id(b"ld10a"), &drive(b"ld1")));
+        assert!(!same_name(&dev_id(b"ld1a"), &drive(b"ld10")));
+        assert!(!same_name(&dev_id(b"dk10"), &drive(b"dk1")));
+        assert!(!same_name(&dev_id(b"dk1"), &drive(b"dk10")));
+
+        assert!(!same_name(&dev_id(b"wd0a"), &drive(b"ld0")));
+        assert!(!same_name(&dev_id(b""), &drive(b"")));
+        assert!(!same_name(&dev_id(b"ld0"), &drive(b"")));
     }
 }
