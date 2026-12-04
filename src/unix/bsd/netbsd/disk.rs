@@ -375,15 +375,10 @@ pub unsafe fn get_all_list(
             }
         };
 
-        if let Some(disk) = container.iter_mut().find(|d| {
-            d.inner.name == name
-                && d.inner
-                    .file_system
-                    .as_encoded_bytes()
-                    .iter()
-                    .zip(fs_type.iter())
-                    .all(|(a, b)| a == b)
-        }) {
+        if let Some(disk) = container
+            .iter_mut()
+            .find(|d| d.inner.name == name && d.inner.file_system.as_encoded_bytes() == fs_type)
+        {
             // I/O usage is updated for all disks at once at the end.
             refresh_disk(&mut disk.inner, refresh_kind.without_io_usage());
             disk.inner.updated = true;
