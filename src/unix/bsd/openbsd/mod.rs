@@ -31,7 +31,6 @@ cfg_select! {
 }
 cfg_select! {
     feature = "component" => {
-        #[path = "../../../unknown/component.rs"]
         pub mod component;
 
         pub(crate) use self::component::{ComponentInner, ComponentsInner};
@@ -67,6 +66,8 @@ cfg_select! {
 pub mod ffi;
 
 // Make formattable by rustfmt.
+#[cfg(any())]
+mod component;
 #[cfg(any())]
 mod cpu;
 #[cfg(any())]

@@ -98,6 +98,35 @@ pub(crate) const SONPROC: i8 = 7;
 pub(crate) const PS_ZOMBIE: u32 = 0x00040000;
 pub(crate) const PS_SYSTEM: u32 = 0x00010000;
 
+// sys/sys/sensors.h: `enum sensor_type`. Temperatures are in micro-kelvins.
+pub(crate) const SENSOR_TEMP: c_int = 0;
+pub(crate) const SENSOR_MAX_TYPES: usize = 23;
+
+pub(crate) const SENSOR_FINVALID: c_int = 0x0001;
+pub(crate) const SENSOR_FUNKNOWN: c_int = 0x0002;
+
+// sys/sys/sensors.h: `hw.sensors.<dev>.<type>.<numt>` (HW_SENSORS) returns one. `type` and
+// `status` are C enums.
+#[repr(C)]
+pub(crate) struct sensor {
+    pub(crate) desc: [c_char; 32],
+    pub(crate) tv: libc::timeval,
+    pub(crate) value: i64,
+    pub(crate) type_: c_int,
+    pub(crate) status: c_int,
+    pub(crate) numt: c_int,
+    pub(crate) flags: c_int,
+}
+
+// sys/sys/sensors.h: `hw.sensors.<dev>` (HW_SENSORS) returns one.
+#[repr(C)]
+pub(crate) struct sensordev {
+    pub(crate) num: c_int,
+    pub(crate) xname: [c_char; 16],
+    pub(crate) maxnumt: [c_int; SENSOR_MAX_TYPES],
+    pub(crate) sensors_count: c_int,
+}
+
 // sys/sys/swap.h
 pub(crate) const SWAP_NSWAP: c_int = 3;
 pub(crate) const SWAP_STATS: c_int = 4;
