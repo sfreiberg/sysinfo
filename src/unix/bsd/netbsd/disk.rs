@@ -1,7 +1,7 @@
 // Take a look at the license at the top of the repository in the LICENSE file.
 
 use std::ffi::{OsStr, OsString};
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
@@ -17,7 +17,9 @@ pub(crate) struct DiskInner {
     name: OsString,
     c_mount_point: Vec<c_char>,
     device_id: Option<u64>, //  Unix device id (st_dev)
-    dev_id: Vec<c_char>,
+    /// The drive it's on, as iostats names it, like `ld0` for `/dev/ld0a`. None
+    /// when it isn't mounted from a device, like a null mount or a ZFS dataset.
+    drive: Option<OsString>,
     mount_point: PathBuf,
     total_space: u64,
     available_space: u64,
@@ -38,7 +40,7 @@ impl Default for DiskInner {
             name: OsString::new(),
             c_mount_point: Vec::new(),
             device_id: None,
-            dev_id: Vec::new(),
+            drive: None,
             mount_point: PathBuf::new(),
             total_space: 0,
             available_space: 0,
@@ -180,7 +182,7 @@ trait GetValues {
     fn update_old(&mut self);
     fn get_read(&mut self) -> &mut u64;
     fn get_written(&mut self) -> &mut u64;
-    fn dev_id(&self) -> &[c_char];
+    fn drive(&self) -> Option<&OsStr>;
 }
 
 impl GetValues for crate::Disk {
@@ -193,8 +195,8 @@ impl GetValues for crate::Disk {
     fn get_written(&mut self) -> &mut u64 {
         self.inner.get_written()
     }
-    fn dev_id(&self) -> &[c_char] {
-        self.inner.dev_id()
+    fn drive(&self) -> Option<&OsStr> {
+        self.inner.drive()
     }
 }
 
@@ -209,8 +211,8 @@ impl GetValues for &mut DiskInner {
     fn get_written(&mut self) -> &mut u64 {
         &mut self.written_bytes
     }
-    fn dev_id(&self) -> &[c_char] {
-        self.dev_id.as_slice()
+    fn drive(&self) -> Option<&OsStr> {
+        self.drive.as_deref()
     }
 }
 impl GetValues for DiskInner {
@@ -224,26 +226,43 @@ impl GetValues for DiskInner {
     fn get_written(&mut self) -> &mut u64 {
         &mut self.written_bytes
     }
-    fn dev_id(&self) -> &[c_char] {
-        self.dev_id.as_slice()
+    fn drive(&self) -> Option<&OsStr> {
+        self.drive.as_deref()
     }
 }
 
-fn same_name(dev_id: &[c_char], drive_name: &[c_char]) -> bool {
-    // NetBSD iostats returns device names without partition letters (e.g., "ld0")
-    // but mount points use full device names with partitions (e.g., "ld0a").
-    // We need to match by checking if dev_id starts with drive_name.
-
-    for (c1, c2) in dev_id.iter().zip(drive_name.iter()) {
-        // Stop comparison at null terminator in drive_name
-        if *c2 == 0 {
-            return true;
-        }
-        if c1 != c2 {
-            return false;
-        }
+/// The drive a device is on, as iostats names it. NetBSD keeps I/O statistics
+/// for whole drives and wedges, so a partition's device, like `/dev/ld0a`, is on
+/// the drive without its partition letter, `ld0`. A wedge, like `dk1`, has none.
+/// Partition letters run from `a` to at most `p`, as no port has more than 16.
+/// What isn't a device in `/dev`, like a null mount of `/srv/ld0` or the ZFS
+/// dataset `tank/ld0`, has no drive.
+fn drive_of(device: &OsStr) -> Option<&OsStr> {
+    let device = Path::new(device);
+    if device.parent() != Some(Path::new("/dev")) {
+        return None;
     }
-    true
+    let name = device.file_name()?;
+    match name.as_bytes() {
+        [rest @ .., unit, b'a'..=b'p'] if unit.is_ascii_digit() => {
+            Some(OsStr::from_bytes(&name.as_bytes()[..rest.len() + 1]))
+        }
+        _ => Some(name),
+    }
+}
+
+/// Gives a drive's I/O statistics to every disk on it. They're the whole drive's,
+/// as NetBSD doesn't count partitions apart, so each partition mounted from a
+/// drive reports the drive's totals, as on FreeBSD.
+fn set_drive_io<T: GetValues>(disks: &mut [T], drive: &str, read: u64, written: u64) {
+    for disk in disks
+        .iter_mut()
+        .filter(|disk| disk.drive().is_some_and(|name| name == drive))
+    {
+        disk.update_old();
+        *disk.get_read() = read;
+        *disk.get_written() = written;
+    }
 }
 
 unsafe fn refresh_disk_io<T: GetValues>(disks: &mut [T]) {
@@ -270,33 +289,10 @@ unsafe fn refresh_disk_io<T: GetValues>(disks: &mut [T]) {
         drives.set_len(nb_drives);
 
         for drive in drives {
-            if let Some(disk) = disks
-                .iter_mut()
-                .find(|disk| same_name(disk.dev_id(), &drive.name))
-            {
-                disk.update_old();
-                *disk.get_read() = drive.rbytes;
-                *disk.get_written() = drive.wbytes;
+            if let Some(name) = c_buf_to_utf8_str(&drive.name) {
+                set_drive_io(disks, name, drive.rbytes, drive.wbytes);
             }
         }
-    }
-}
-
-fn get_dev_id(path: &[c_char]) -> Vec<c_char> {
-    let mut start = None;
-    let mut end = None;
-    for (pos, c) in path.iter().enumerate().rev() {
-        if *c == b'/' as _ {
-            start = Some(pos + 1);
-            break;
-        } else if end.is_none() && *c != 0 {
-            end = Some(pos);
-        }
-    }
-    let start = start.unwrap_or(0);
-    match end {
-        Some(end) => path[start..=end].to_vec(),
-        None => path[start..].to_vec(),
     }
 }
 
@@ -397,11 +393,12 @@ pub unsafe fn get_all_list(
                 .ok()
                 .map(|metadata| metadata.dev());
 
+            let drive = drive_of(&name).map(OsStr::to_owned);
             let mut disk = DiskInner {
                 name,
                 c_mount_point: fs_info.f_mntonname.to_vec(),
                 device_id,
-                dev_id: get_dev_id(&fs_info.f_mntfromname),
+                drive,
                 mount_point: PathBuf::from(mount_point),
                 total_space: 0,
                 available_space: 0,
@@ -438,5 +435,62 @@ pub unsafe fn get_all_list(
         unsafe {
             refresh_disk_io(container);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DiskInner, drive_of, set_drive_io};
+    use std::ffi::OsStr;
+
+    fn drive(device: &str) -> Option<&OsStr> {
+        drive_of(OsStr::new(device))
+    }
+
+    #[test]
+    fn test_drive_of() {
+        // A partition is on the drive without its letter.
+        assert_eq!(drive("/dev/ld0a"), Some(OsStr::new("ld0")));
+        assert_eq!(drive("/dev/ld10e"), Some(OsStr::new("ld10")));
+        assert_eq!(drive("/dev/raid0a"), Some(OsStr::new("raid0")));
+        // A wedge has no partition letter and is a drive of its own.
+        assert_eq!(drive("/dev/dk1"), Some(OsStr::new("dk1")));
+        assert_eq!(drive("/dev/dk10"), Some(OsStr::new("dk10")));
+        // Only a letter that can be a partition is one.
+        assert_eq!(drive("/dev/ld0q"), Some(OsStr::new("ld0q")));
+        assert_eq!(drive("/dev/ld0A"), Some(OsStr::new("ld0A")));
+        // Only a device is on a drive.
+        assert_eq!(drive("/srv/ld0"), None);
+        assert_eq!(drive("tank/ld0"), None);
+        assert_eq!(drive("/dev/zvol/dsk/tank/dk1"), None);
+        assert_eq!(drive("tmpfs"), None);
+    }
+
+    #[test]
+    fn test_set_drive_io() {
+        let mut disks: Vec<DiskInner> = [
+            "/dev/ld1a",
+            "/dev/ld10a",
+            "/dev/ld1e",
+            "/dev/dk1",
+            "/dev/dk10",
+            "/srv/ld1",
+        ]
+        .into_iter()
+        .map(|device| DiskInner {
+            drive: drive_of(OsStr::new(device)).map(OsStr::to_owned),
+            ..Default::default()
+        })
+        .collect();
+
+        set_drive_io(&mut disks, "ld1", 10, 20);
+        set_drive_io(&mut disks, "dk10", 30, 40);
+
+        let io: Vec<(u64, u64)> = disks
+            .iter()
+            .map(|disk| (disk.read_bytes, disk.written_bytes))
+            .collect();
+        // Both partitions of ld1 get its numbers; ld10, dk1 and the null mount don't.
+        assert_eq!(io, [(10, 20), (0, 0), (10, 20), (0, 0), (30, 40), (0, 0)]);
     }
 }
