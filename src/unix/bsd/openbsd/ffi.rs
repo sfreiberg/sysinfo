@@ -24,6 +24,24 @@ pub(crate) const HW_NCPUONLINE: c_int = 25;
 #[cfg(any(target_arch = "x86_64", target_arch = "x86"))]
 pub(crate) const CPU_CPUVENDOR: c_int = 6;
 
+// sys/sys/disk.h
+pub(crate) const DS_DISKNAMELEN: usize = 16;
+
+// sys/sys/disk.h: `hw.diskstats` (HW_DISKSTATS) returns one per drive.
+#[repr(C)]
+pub(crate) struct diskstats {
+    pub(crate) ds_name: [c_char; DS_DISKNAMELEN],
+    pub(crate) ds_busy: c_int,
+    pub(crate) ds_rxfer: u64,
+    pub(crate) ds_wxfer: u64,
+    pub(crate) ds_seek: u64,
+    pub(crate) ds_rbytes: u64,
+    pub(crate) ds_wbytes: u64,
+    pub(crate) ds_attachtime: libc::timeval,
+    pub(crate) ds_timestamp: libc::timeval,
+    pub(crate) ds_time: libc::timeval,
+}
+
 // sys/uvm/uvmexp.h: CTL_VM identifier.
 pub(crate) const VM_UVMEXP: c_int = 4;
 

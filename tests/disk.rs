@@ -173,6 +173,11 @@ fn test_disks_usage() {
     if std::env::var("NETBSD_CI").is_ok() || std::env::var("FREEBSD_CI").is_ok() {
         return;
     }
+    if std::env::var("OPENBSD_CI").is_ok() {
+        // The OpenBSD VM's `target` directory is an NFS mount: writing there writes to no local
+        // disk.
+        return;
+    }
 
     let mut disks = Disks::new_with_refreshed_list().unwrap();
 

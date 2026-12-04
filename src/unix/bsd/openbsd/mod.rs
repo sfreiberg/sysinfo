@@ -22,10 +22,10 @@ cfg_select! {
 }
 cfg_select! {
     feature = "disk" => {
-        #[path = "../../../unknown/disk.rs"]
         pub mod disk;
 
-        pub(crate) use self::disk::{DiskInner, DisksInner};
+        pub(crate) use self::disk::DiskInner;
+        pub(crate) use crate::unix::DisksInner;
     }
     _ => {}
 }
@@ -69,6 +69,8 @@ pub mod ffi;
 // Make formattable by rustfmt.
 #[cfg(any())]
 mod cpu;
+#[cfg(any())]
+mod disk;
 #[cfg(any())]
 mod motherboard;
 #[cfg(any())]
