@@ -190,3 +190,8 @@ name = "simple"
 path = "examples/simple.rs"
 required-features = ["default"]
 doc-scrape-examples = true
+
+[[example]]
+name = "snapshot"
+path = "examples/snapshot.rs"
+required-features = ["default"]

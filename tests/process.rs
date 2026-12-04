@@ -213,6 +213,11 @@ fn test_process_disk_usage() {
         // locally though... Dark magic...
         return;
     }
+    if std::env::var("OPENBSD_CI").is_ok() {
+        // The OpenBSD VM's working directory is an NFS mount: writing there counts no block
+        // output in the process' `rusage`.
+        return;
+    }
 
     fn inner(system: &mut System) {
         {
@@ -877,11 +882,15 @@ fn test_process_specific_refresh() {
     if !cfg!(any(
         target_os = "macos",
         target_os = "ios",
+        target_os = "openbsd",
         feature = "apple-sandbox",
     )) {
         update_specific_and_check!(root, with_root, , None);
     }
-    update_specific_and_check!(exe, with_exe, , None);
+    // OpenBSD gives no executable path.
+    if !cfg!(target_os = "openbsd") {
+        update_specific_and_check!(exe, with_exe, , None);
+    }
     update_specific_and_check!(cwd, with_cwd, , None);
 }
 
@@ -1181,7 +1190,7 @@ fn open_files() {
             .open_files()
             .is_some_and(|open_files| open_files > 0)
     );
-    if !cfg!(target_os = "netbsd") {
+    if !cfg!(any(target_os = "netbsd", target_os = "openbsd")) {
         assert!(
             cur_process
                 .open_files_limit()

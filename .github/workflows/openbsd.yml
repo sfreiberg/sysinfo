@@ -1,0 +1,92 @@
+on:
+  pull_request:
+
+name: OpenBSD
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    name: A job to run tests in OpenBSD
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start OpenBSD VM
+        uses: vmactions/openbsd-vm@v1
+        with:
+          # OpenBSD 8.0 packages Rust 1.98.1, which meets the MSRV (7.9's 1.94.1 doesn't).
+          release: "8.0"
+          arch: x86_64
+          usesh: true
+          sync: nfs
+          prepare: |
+            pkg_add rust rust-clippy
+      - name: Run OpenBSD tests
+        shell: openbsd {0}
+        run: |
+          set -e
+          rustc --version
+          cargo --version
+          cargo check
+          echo "===== no-default-features ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features
+          echo "===== system ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features system
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,system
+          echo "===== disk ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features disk
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,disk
+          echo "===== component ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features component
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,component
+          echo "===== network ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features network
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,network
+          echo "===== user ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features user
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,user
+          echo "===== gpu ===="
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features gpu
+          RUSTFLAGS=-Dwarnings cargo check --no-default-features --features debug,serde,gpu
+          echo "===== clippy ===="
+          cargo clippy --features serde -- -D warnings
+          cargo clippy --features multithread -- -D warnings
+          echo "===== example ===="
+          cargo check --example simple
+          echo "===== tests ===="
+          OPENBSD_CI=1 cargo test -- --test-threads=1
+          OPENBSD_CI=1 cargo test --lib -- --ignored --test-threads=1
+      # No machine runs OpenBSD here: this prints sysinfo's values next to what OpenBSD's own
+      # tools say, so they can be compared in the log.
+      - name: Compare with OpenBSD's tools
+        if: ${{ !cancelled() }}
+        shell: openbsd {0}
+        run: |
+          uname -a
+          rustc --version
+          cargo build --example snapshot
+          sysctl hw.ncpu hw.ncpuonline hw.cpuspeed hw.model hw.physmem hw.machine
+          sysctl kern.boottime kern.osrelease kern.osrevision kern.maxfiles machdep.cpuvendor
+          sysctl hw.vendor hw.product hw.version hw.serialno hw.uuid
+          date +%s
+          uptime
+          echo "===== memory ====="
+          vmstat -s
+          swapctl -s
+          swapctl -l
+          echo "===== sysinfo ====="
+          ./target/debug/examples/snapshot
+          echo "===== processes ====="
+          top -b -d1 | head -20
+          ps -axo pid,ppid,user,uid,vsz,rss,%cpu,time,stat,start,comm | head -40
+          echo "===== disks ====="
+          df -k
+          mount
+          iostat -I
+          sysctl hw.disknames
+          echo "===== network ====="
+          netstat -ibn
+          ifconfig -a
+          echo "===== sensors ====="
+          sysctl hw.sensors
+          echo "===== users ====="
+          id root
+          id daemon

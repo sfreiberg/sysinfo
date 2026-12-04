@@ -128,6 +128,7 @@ impl<'a> Iterator for InterfaceAddressIterator<'a> {
     target_os = "macos",
     target_os = "freebsd",
     target_os = "netbsd",
+    target_os = "openbsd",
     target_os = "ios"
 ))]
 impl From<&libc::sockaddr_dl> for MacAddr {
@@ -155,6 +156,7 @@ impl From<&libc::sockaddr_dl> for MacAddr {
     target_os = "macos",
     target_os = "freebsd",
     target_os = "netbsd",
+    target_os = "openbsd",
     target_os = "ios"
 ))]
 unsafe fn parse_interface_address(ifap: &libc::ifaddrs) -> Option<MacAddr> {

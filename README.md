@@ -9,6 +9,7 @@ It currently supports the following OSes (alphabetically sorted):
  * Android
  * FreeBSD
  * NetBSD
+ * OpenBSD (experimental)
  * iOS
  * Linux
  * macOS

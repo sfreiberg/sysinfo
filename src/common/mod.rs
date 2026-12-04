@@ -126,6 +126,7 @@ cfg_select! {
         any(
             target_os = "freebsd",
             target_os = "netbsd",
+            target_os = "openbsd",
             target_os = "linux",
             target_os = "android",
             target_os = "macos",

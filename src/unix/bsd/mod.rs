@@ -17,10 +17,22 @@ cfg_select! {
         #[allow(unused_imports)]
         pub(crate) use libc::__errno as libc_errno;
     }
+    target_os = "openbsd" => {
+        pub(crate) mod openbsd;
+        #[allow(unused_imports)]
+        pub(crate) use openbsd::*;
+        #[cfg(feature = "system")]
+        pub use openbsd::{MINIMUM_CPU_UPDATE_INTERVAL, SUPPORTED_SIGNALS};
+
+        #[allow(unused_imports)]
+        pub(crate) use libc::__errno as libc_errno;
+    }
 }
 
+// `common`, `system_common` and `network_common` are shared by FreeBSD and NetBSD. OpenBSD has
+// its own copy of what it needs, in `openbsd/`.
 cfg_select! {
-    feature = "system" => {
+    all(feature = "system", not(target_os = "openbsd")) => {
         pub mod system_common;
 
         pub use self::system_common::*;
@@ -29,7 +41,7 @@ cfg_select! {
     _ => {}
 }
 cfg_select! {
-    feature = "network" => {
+    all(feature = "network", not(target_os = "openbsd")) => {
         pub mod network_common;
 
         pub(crate) use self::network_common::*;
@@ -37,6 +49,7 @@ cfg_select! {
     _ => {}
 }
 
+#[cfg(not(target_os = "openbsd"))]
 mod common;
 
 // Little trick to ensure `rustfmt` works on all files.
@@ -46,5 +59,7 @@ mod freebsd;
 mod netbsd;
 #[cfg(any())]
 mod network_common;
+#[cfg(any())]
+mod openbsd;
 #[cfg(any())]
 mod system_common;
